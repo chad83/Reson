@@ -9,6 +9,23 @@
 | 5. Full music player | Playlists, favourites, queue editing, shuffle, repeat, playback history | Implemented |
 | 6. Car integration | Android Auto browsing, Bluetooth and media button verification | Implemented, hardware checks pending |
 | 7. Release preparation | Privacy, permission, performance and battery review, Google Play configuration, signed build | Planned |
+| [Most liked](#most-liked) | On-device ranking based on listening behaviour | In development |
+
+## Most liked
+
+Reson will offer a ranked **Most liked** list that learns automatically from playback. Scores stay internal. All learning data stays in app-private storage on the device and is excluded from sync, analytics, and backups.
+
+The feature will default to off. Turning it off in **Settings** pauses learning immediately and keeps existing scores. A separate **Clear learned preferences** action works even while learning is off. It deletes the saved scores and discards any pending score update from the current play.
+
+| Playback signal | Score change |
+| --- | --- |
+| The listener explicitly skips to another song within the first five seconds of actual playback | −1 |
+| The listener hears at least 85% of the song, or the song ends naturally without a seek | +1 |
+| The listener pauses, closes the app, or playback fails | None |
+
+Use the duration already available to the player. When the duration is unknown, use natural completion. Measure actual listening time so seeking forward cannot count the skipped audio. Apply at most one score change per play.
+
+Keep one database row per scored song with its stable local track ID and a score from 0 to 100. Start from 50 and create the row on the first qualifying play. Reuse playback events and write only when a score changes. This requires no periodic polling, library scan, or background scoring job.
 
 ## Milestone 1 coverage
 
