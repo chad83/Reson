@@ -97,10 +97,7 @@ internal fun LibraryScreen(
         completed = request to results
     }
     val results = if (showAllTracks) LibraryResults(library.tracks, emptyList(), null)
-    else completed?.takeIf { (previous, _) ->
-        previous.query == query && previous.view == view && previous.groupKey == groupKey &&
-            previous.downloadedOnly == downloadedOnly
-    }?.second
+    else completed?.takeIf { it.first === request }?.second
     val selected = results?.selected
     val visibleTracks = results?.tracks.orEmpty()
     val scanning = library.indexLoading || library.deviceScanning || library.nasScanning

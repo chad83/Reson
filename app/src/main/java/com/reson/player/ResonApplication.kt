@@ -4,6 +4,7 @@ import android.app.Application
 import com.reson.player.data.AppearanceSettings
 import com.reson.player.data.MediaStoreLibrary
 import com.reson.player.data.KeystoreNasProfiles
+import com.reson.player.data.LibrarySettings
 import com.reson.player.data.LocalNasNetwork
 import com.reson.player.data.PlaybackSettings
 import com.reson.player.data.MdnsNasDiscovery
@@ -23,11 +24,12 @@ class ResonApplication : Application() {
     internal val appearance by lazy { AppearanceSettings(this) }
     internal val playbackSettings by lazy { PlaybackSettings(this) }
     internal val playbackQueue by lazy { PlaybackQueueStore(this, playbackSettings) }
+    internal val librarySettings by lazy { LibrarySettings(this) }
     internal val library by lazy {
         MusicLibrary(this, MediaStoreLibrary(this), nasProfiles, nasClient)
     }
     internal val offline by lazy { OfflineDownloads(this, library, nasProfiles, nasClient) }
-    internal val collections by lazy { PlayerCollections(library, ::hasAudioReadPermission) }
+    internal val collections by lazy { PlayerCollections(library, librarySettings, ::hasAudioReadPermission) }
     internal val playlistDownloads by lazy { PlaylistDownloads(this, collections, offline) }
     internal val playlistFiles by lazy { PlaylistFiles(this, library, collections, nasProfiles, nasClient) }
     val nasProfiles by lazy { KeystoreNasProfiles(this) }

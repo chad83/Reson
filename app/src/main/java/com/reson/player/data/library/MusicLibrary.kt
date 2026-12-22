@@ -50,24 +50,15 @@ internal class MusicLibrary(
     private val profiles: NasProfiles,
     private val nas: NasClient,
 ) {
-    internal val database = Room.databaseBuilder(context, LibraryDatabase::class.java, "music-library.db")
-        .addMigrations(OFFLINE_MIGRATION, COLLECTIONS_MIGRATION, OFFLINE_PROGRESS_MIGRATION, ARTWORK_MIGRATION,
-            NAS_FOLDERS_MIGRATION, OFFLINE_STORAGE_MIGRATION)
-        .addCallback(object : RoomDatabase.Callback() {
-            override fun onOpen(db: SupportSQLiteDatabase) {
-                db.execSQL("DELETE FROM library_tracks WHERE staged = 1")
-                db.execSQL("DELETE FROM artwork WHERE " + LibraryDatabase.UNUSED_ARTWORK)
-            }
-        })
-        .build()
+    internal val database = openLibraryDatabase(context, "music-library.db")
     private val index = database.index()
     private val tags = TrackTagReader(context)
     private val directory = offlineDirectory(context)
     private val nasScan = Mutex()
+    private val catalogLock = Mutex()
+    private var catalog: CatalogSnapshot? = null
     private val revisions = MutableStateFlow(0L)
     val changes = revisions.asStateFlow()
-    private val indexRevisions = MutableStateFlow(0L)
-    val indexChanges = indexRevisions.asStateFlow()
     private val deviceRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val deviceScan = merge(local.changes, deviceRefresh).conflate().transform {
         if (!context.hasAudioReadPermission()) return@transform
@@ -95,12 +86,15 @@ internal class MusicLibrary(
         revisions.update { it + 1 }
     }
 
-    private fun notifyIndexChanged() {
-        indexRevisions.update { it + 1 }
-        notifyChanged()
+    suspend fun tracks(includeDevice: Boolean): List<Track> = withContext(Dispatchers.IO) {
+        catalogLock.withLock {
+            val revision = changes.value
+            catalog?.takeIf { it.revision == revision && it.includeDevice == includeDevice }?.tracks
+                ?: loadTracks(includeDevice).also { catalog = CatalogSnapshot(revision, includeDevice, it) }
+        }
     }
 
-    suspend fun tracks(includeDevice: Boolean): List<Track> = withContext(Dispatchers.IO) {
+    private fun loadTracks(includeDevice: Boolean): List<Track> {
         val sources = index.nasFolders().groupBy { it.profileId }.mapNotNull { (profileId, folders) ->
             try {
                 profiles.login(profileId).profile.sourceId().takeIf { source -> folders.any { it.source == source } }
@@ -111,13 +105,16 @@ internal class MusicLibrary(
         val copies = database.offline().copies().filter {
             offlineFile(directory, it.fileName, it.sizeBytes) != null
         }.associateBy { it.track.source to it.track.uri }.toMutableMap()
-        val tracks = index.tracks().mapNotNull { entry ->
+        val tracks = index.tracks().mapNotNull { row ->
+            val entry = row.track
             if (entry.source !in sources && !(includeDevice && entry.source == DEVICE)) return@mapNotNull null
             val copy = copies.remove(entry.source to entry.uri)
-            entry.toTrack(downloaded = copy != null)
+            entry.toTrack(downloaded = copy != null, chatAudio = row.chatAudio)
         } + copies.values.map { it.toOfflineTrack() }
-        tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, Track::title).thenBy(Track::uri))
+        return tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, Track::title).thenBy(Track::uri))
     }
+
+    private data class CatalogSnapshot(val revision: Long, val includeDevice: Boolean, val tracks: List<Track>)
 
     suspend fun artwork(uri: String, revision: String): ByteArray? = withContext(Dispatchers.IO) {
         val offlineId = OfflineTrackUri.id(uri.toUri())
@@ -130,7 +127,7 @@ internal class MusicLibrary(
         scan(DEVICE) { pending ->
             for ((track, revision) in files) {
                 coroutine.ensureActive()
-                pending.visit(track.uri, revision) { tags.device(track) }
+                pending.visit(track.uri, revision, track.chatAudio) { tags.device(track) }
             }
             coroutine.ensureActive()
         }
@@ -158,13 +155,14 @@ internal class MusicLibrary(
             val remaining = folders.filterNot { it.uri == root }.map { it.uri.toUri().pathSegments }
             database.runInTransaction {
                 index.deleteNasFolder(profile.id, root)
-                for (track in index.tracks(source)) {
-                    val path = track.uri.toUri().pathSegments
-                    if (remaining.none { path.isWithin(it) }) index.deleteTrack(track.uri, source)
+                for (row in index.tracks(source)) {
+                    val uri = row.track.uri
+                    val path = uri.toUri().pathSegments
+                    if (remaining.none { path.isWithin(it) }) index.deleteTrack(uri, source)
                 }
                 database.artwork().pruneUnused()
             }
-            notifyIndexChanged()
+            notifyChanged()
         }
     }
 
@@ -206,7 +204,7 @@ internal class MusicLibrary(
                     database.runInTransaction { removeStaleNasFolders(id, current) }
                 }
             } finally {
-                notifyIndexChanged()
+                notifyChanged()
             }
         }
     }
@@ -248,7 +246,7 @@ internal class MusicLibrary(
         collect: (PendingScan) -> Unit,
     ): Int {
         val root = folder?.uri?.toUri()?.pathSegments
-        val current = index.tracks(source).filter { root == null || it.uri.toUri().pathSegments.isWithin(root) }
+        val current = index.tracks(source).filter { root == null || it.track.uri.toUri().pathSegments.isWithin(root) }
         val pending = PendingScan(source, current)
         var published = false
         try {
@@ -264,7 +262,7 @@ internal class MusicLibrary(
                 if (pending.changed || folder != null) database.artwork().pruneUnused()
             }
             published = true
-            if (pending.changed || folder != null) notifyIndexChanged()
+            if (pending.changed || folder != null) notifyChanged()
             return pending.trackCount
         } finally {
             if (!published && pending.wroteStaged) database.runInTransaction {
@@ -274,9 +272,9 @@ internal class MusicLibrary(
         }
     }
 
-    private inner class PendingScan(source: String, current: List<LibraryDatabase.TrackInfo>) {
+    private inner class PendingScan(source: String, current: List<LibraryDatabase.Entry>) {
         private val sourceId = source
-        val unseen = current.associateBy { it.uri }.toMutableMap()
+        val unseen = current.associateBy { it.track.uri }.toMutableMap()
         private val staged = ArrayList<LibraryDatabase.Entry>(32)
         private val artworkToSave = LinkedHashMap<String, LibraryDatabase.Artwork>()
         var wroteStaged = false
@@ -285,14 +283,16 @@ internal class MusicLibrary(
         var trackCount = 0
             private set
 
-        fun visit(uri: String, revision: String, readTags: () -> TrackTags) {
+        fun visit(uri: String, revision: String, chatAudio: Boolean = false, readTags: () -> TrackTags) {
             val previous = unseen.remove(uri)
             trackCount++
-            if (previous?.revision == revision) return
-            val (track, artwork) = readTags()
-            staged.add(LibraryDatabase.Entry().apply {
-                this.staged = true
-                this.track = LibraryDatabase.TrackInfo().apply {
+            val previousTrack = previous?.track
+            val info = if (previous != null && previous.track.revision == revision) {
+                if (previous.chatAudio == chatAudio) return
+                previous.track
+            } else {
+                val (track, artwork) = readTags()
+                LibraryDatabase.TrackInfo().apply {
                     this.uri = uri
                     source = sourceId
                     this.revision = revision
@@ -301,7 +301,7 @@ internal class MusicLibrary(
                     album = track.album
                     albumArtist = track.albumArtist
                     durationMs = track.durationMs
-                    addedAt = previous?.addedAt ?: System.currentTimeMillis()
+                    addedAt = previousTrack?.addedAt ?: System.currentTimeMillis()
                     trackNumber = track.trackNumber
                     discNumber = track.discNumber
                     artworkHash = artwork?.let {
@@ -310,6 +310,11 @@ internal class MusicLibrary(
                         thumbnail.hash
                     }
                 }
+            }
+            staged.add(LibraryDatabase.Entry().apply {
+                this.staged = true
+                this.chatAudio = chatAudio
+                this.track = info
             })
             if (staged.size == 32) flush()
         }
@@ -330,6 +335,18 @@ internal class MusicLibrary(
         const val DEVICE = "device"
     }
 }
+
+internal fun openLibraryDatabase(context: Context, name: String): LibraryDatabase =
+    Room.databaseBuilder(context, LibraryDatabase::class.java, name)
+        .addMigrations(OFFLINE_MIGRATION, COLLECTIONS_MIGRATION, OFFLINE_PROGRESS_MIGRATION, ARTWORK_MIGRATION,
+            NAS_FOLDERS_MIGRATION, OFFLINE_STORAGE_MIGRATION, CHAT_AUDIO_MIGRATION)
+        .addCallback(object : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM library_tracks WHERE staged = 1")
+                db.execSQL("DELETE FROM artwork WHERE " + LibraryDatabase.UNUSED_ARTWORK)
+            }
+        })
+        .build()
 
 private fun List<String>.isWithin(folder: List<String>): Boolean =
     size > folder.size && folder.indices.all { this[it] == folder[it] }
@@ -356,7 +373,17 @@ private val OFFLINE_STORAGE_MIGRATION = object : Migration(6, 7) {
     }
 }
 
-internal fun LibraryDatabase.TrackInfo.toTrack(uri: String = this.uri, downloaded: Boolean = false) = Track(
+private val CHAT_AUDIO_MIGRATION = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE library_tracks ADD COLUMN chatAudio INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+internal fun LibraryDatabase.TrackInfo.toTrack(
+    uri: String = this.uri,
+    downloaded: Boolean = false,
+    chatAudio: Boolean = false,
+) = Track(
     uri = uri,
     title = title,
     artist = artist,
@@ -370,6 +397,7 @@ internal fun LibraryDatabase.TrackInfo.toTrack(uri: String = this.uri, downloade
     source = source.takeUnless { it == "device" }.orEmpty(),
     originalUri = this.uri,
     addedAt = addedAt,
+    chatAudio = chatAudio,
 )
 
 internal fun LibraryDatabase.OfflineInfo.toOfflineTrack(): Track =

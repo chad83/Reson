@@ -37,6 +37,8 @@ internal fun SettingsScreen(
     onResumeQueueChanged: (Boolean) -> Unit,
     replayGain: ReplayGainMode,
     onReplayGainChanged: (ReplayGainMode) -> Unit,
+    includeChatAudio: Boolean,
+    onIncludeChatAudioChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
     onLibrary: () -> Unit,
 ) {
@@ -75,6 +77,9 @@ internal fun SettingsScreen(
             HorizontalDivider()
             SettingSwitch("Visualizer", "Show music-reactive visuals on your phone or a compatible TV browser.",
                 visualizerEnabled, onVisualizerChanged)
+            HorizontalDivider()
+            SettingSwitch("Include chat app audio", "Include audio from known messaging app folders in the device library.",
+                includeChatAudio, onIncludeChatAudioChanged)
         }
     }
 }

@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.reson.player.ResonApplication
 import com.reson.player.data.library.DeviceScan
 import com.reson.player.data.library.MusicLibrary
+import com.reson.player.data.library.OfflineDownloads
 import com.reson.player.domain.NasProblem
 import com.reson.player.domain.PlaybackOrder
 import com.reson.player.domain.Track
@@ -97,9 +98,9 @@ internal data class QueueItem(val id: String, val track: Track)
 internal class PlayerViewModel(
     private val appContext: Context,
     private val musicLibrary: MusicLibrary,
+    private val offline: OfflineDownloads,
 ) : ViewModel() {
     private val permission = MutableStateFlow(false)
-    private val refresh = MutableStateFlow(0)
     private var nasRefresh: Job? = null
     private var queuePreparation: Job? = null
     private val _library = MutableStateFlow(LibraryState())
@@ -126,7 +127,7 @@ internal class PlayerViewModel(
 
     init {
         viewModelScope.launch {
-            combine(permission, musicLibrary.changes, refresh) { allowed, _, _ -> allowed }
+            combine(permission, musicLibrary.changes) { allowed, _ -> allowed }
                 .collectLatest { allowed ->
                     try {
                         val tracks = musicLibrary.tracks(allowed)
@@ -165,7 +166,7 @@ internal class PlayerViewModel(
     }
 
     fun reloadLibraryIndex() {
-        refresh.update { it + 1 }
+        musicLibrary.notifyChanged()
     }
 
     fun refreshLibrary() {
@@ -313,6 +314,34 @@ internal class PlayerViewModel(
         player.play()
     }
 
+    fun retryNasPlayback(failedId: String) {
+        if (failedPlayer(failedId) != null) togglePlayback()
+    }
+
+    suspend fun playDownloadAfterNasFailure(failedId: String): String? {
+        val player = failedPlayer(failedId) ?: return null
+        if (!player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) return null
+        val copies = try {
+            offline.availableCopies()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return "Couldn’t check your downloads."
+        }
+        // Reading the files can suspend while another controller changes playback.
+        if (failedPlayer(failedId) !== player || !player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) return null
+        val next = nextDownloadedQueueItem(_queue.value, failedId, copies, player.repeatMode == Player.REPEAT_MODE_ALL)
+            ?: return "No downloaded tracks are available ahead in this queue."
+        playQueued(next.id)
+        return null
+    }
+
+    private fun failedPlayer(failedId: String): MediaController? {
+        val player = controller ?: return null
+        val current = player.currentMediaItem ?: return null
+        return player.takeIf { it.playerError != null && current.queueId(it.currentMediaItemIndex) == failedId }
+    }
+
     fun removeQueued(id: String): (() -> Unit)? {
         var undo: (() -> Unit)? = null
         withQueueItem(id) { player, index ->
@@ -405,7 +434,7 @@ internal class PlayerViewModel(
         val error = player.playerError?.let {
             nasProblem?.description ?: when {
                 mediaId?.startsWith("${NasTrackUri.SCHEME}://") == true ->
-                    "Couldn’t play this NAS track. Check the connection and tap Play to retry."
+                    "Couldn’t play this NAS track. Check the connection and retry."
                 mediaId?.startsWith("${OfflineTrackUri.SCHEME}://") == true ->
                     "Couldn’t play the downloaded copy. Try downloading it again."
                 else -> "Couldn’t play this file. Try again or choose another track."
@@ -447,7 +476,7 @@ internal class PlayerViewModel(
         fun factory(application: ResonApplication): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    modelClass.cast(PlayerViewModel(application, application.library))!!
+                    modelClass.cast(PlayerViewModel(application, application.library, application.offline))!!
             }
     }
 }

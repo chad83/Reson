@@ -89,15 +89,19 @@ internal class OfflineDownloads(
     suspend fun snapshot(): OfflineSnapshot = withContext(Dispatchers.IO) {
         val tasks = dao.tasks()
         OfflineSnapshot(
-            copies = dao.copies().mapNotNull { copy ->
-                if (offlineFile(directory, copy.fileName, copy.sizeBytes) == null) return@mapNotNull null
-                copy.toDownloadedTrack()
-            },
+            copies = readAvailableCopies(),
             tasks = tasks,
             partialBytes = tasks.associate { task ->
                 task.id to File(directory, task.id).listFiles().orEmpty().sumOf { it.length() }
             },
         )
+    }
+
+    suspend fun availableCopies(): List<DownloadedTrack> = withContext(Dispatchers.IO) { readAvailableCopies() }
+
+    private fun readAvailableCopies(): List<DownloadedTrack> = dao.copies().mapNotNull { copy ->
+        if (offlineFile(directory, copy.fileName, copy.sizeBytes) == null) return@mapNotNull null
+        copy.toDownloadedTrack()
     }
 
     suspend fun download(uri: String, title: String, expectedSource: String? = null, manual: Boolean = true,

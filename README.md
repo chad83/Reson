@@ -40,6 +40,8 @@ If Android reports a blocked network connection immediately after updating from 
 3. Use **Search library** to search by title, artist, or album. Open **Albums** or **Artists** to browse groups. Selecting a track queues the tracks in the current results or group.
 4. Tap **Refresh library** to rescan device audio and selected NAS folders. Cached NAS tracks remain visible if a share is temporarily unavailable. Playback of those tracks requires the NAS connection.
 
+The device library hides audio from known messaging app folders by default. Turn on **Settings → Include chat app audio** to show eligible audio from those folders. Audio already saved in playlists, favourites, or history stays playable while hidden in the library.
+
 ## Listen offline
 
 1. In a NAS folder, tap **Download** beside a track. The same action is available in **Now playing** for a NAS track.
@@ -59,6 +61,8 @@ If Android reports a blocked network connection immediately after updating from 
 - **Settings → ReplayGain** offers **Off**, **Track**, and **Album**. Track mode balances tagged tracks individually. Album mode uses the album’s gain when it is available. ReplayGain applies to playback on the phone, including audio routed to Bluetooth.
 - Tap **Library** in the header to return directly to the Library, including from a nested NAS folder.
 - **History** keeps the 200 most recent playback starts. Pausing and resuming a track keeps the same entry. Use **Clear history** to remove the list.
+
+**Most liked** is in development. It will learn which songs you prefer and rank them on your device. [Most liked roadmap](docs/ROADMAP.md#most-liked)
 
 ## Change the skin color
 
@@ -96,7 +100,7 @@ For a sideloaded debug APK, enable **Unknown sources** in Android Auto’s devel
 ## Test on a phone
 
 1. Copy two or more audio files to the phone's Music directory and wait for Android to index them. Enable airplane mode. For format coverage, try MP3, FLAC, AAC, M4A, OGG, and WAV files.
-2. Open Reson, deny music access, and verify the library offers a path to grant it. Grant access and check that your tracks appear. Copy another track and refresh the library after Android indexes it.
+2. Open Reson, deny music access, and verify the library offers a path to grant it. Grant access and check that your tracks appear. Copy another track and refresh the library after Android indexes it. If the device has indexed audio in a messaging app folder, turn **Include chat app audio** on and off and confirm those files appear and disappear while the Music tracks stay visible.
 3. Tap a track. Open the full player, seek, pause, resume, and use next and previous.
 4. Press Home, then lock the screen and confirm playback continues. Wake the screen and try the lock-screen media controls. Reopen Reson and verify the current track and playback position are displayed. Then remove Reson from Recents or dismiss its playback notification and check that music stops.
 5. Try media keys from Bluetooth headphones. Disconnect the headphones while audio is playing and verify playback pauses.
@@ -104,7 +108,7 @@ For a sideloaded debug APK, enable **Unknown sources** in Android Auto’s devel
 
 ### SMB integration test
 
-Use a read-only Synology share with two audio files in a nested folder. In Reson, test a bad password and then the correct one. Browse shares and open the nested folder, then stream a track, seek near its end, and advance to the next track. Turn Wi-Fi off during playback and allow any buffered audio to finish. Restore Wi-Fi and tap **Play** to retry, or use **Retry** in the folder browser. Save the nested folder as the starting folder, restart Reson, and check that the saved connection opens there. Confirm the source files are intact.
+Use a read-only Synology share with two audio files in a nested folder. In Reson, test a bad password and then the correct one. Browse shares and open the nested folder, then stream a track, seek near its end, and advance to the next track. Turn Wi-Fi off during playback and allow any buffered audio to finish. Restore Wi-Fi and tap **Retry** in **Now playing**. Confirm that playback resumes at the interrupted position and the queue stays intact. Repeat with a downloaded track later in the queue. With Wi-Fi still off, use **Play next download** and check that the earlier entries remain in the queue. Save the nested folder as the starting folder, restart Reson, and check that the saved connection opens there. Confirm the source files are intact.
 
 To check the library, choose **Add folder to library** in two folders on the same connection. Check the track, album, and artist views, search by a tag, and play one of the results. Reopen Reson and confirm both folders’ entries and artwork are still present. Add, change, and remove tracks on the test share, then refresh the library. Turn off Wi-Fi and refresh again to verify the previous NAS entries are retained.
 
@@ -115,6 +119,9 @@ Download a tagged NAS track, enable sync on a folder containing nested audio, an
 While a large file is downloading, open the Library and start another track. Check that the download bar updates while you browse, and tap it to open **Downloads**. Keep a playlist containing an inaccessible NAS file offline, fix the share permission, then use **Retry download** on the failed track. Stop syncing the playlist and open **Review cleanup**. Confirm that an unrelated manual download and any copy shared with an active folder are excluded from the preview.
 
 ### Playback transition checks
+
+With an Android device or emulator connected, run `./gradlew :app:connectedDebugAndroidTest` to check that Room preserves existing collections and downloads when migrating from database version 6 and retains device track dates and artwork when migrating from version 7.
+The build exports Room schemas to `app/schemas`. Keep the generated snapshots in version control for future migrations. [Room migration testing](https://developer.android.com/training/data-storage/room/migrating-db-versions)
 
 1. On the previous APK, save a NAS folder, create a playlist, and download a track. Install the new APK with `adb install -r` over that installation. Check that the folder and playlist still appear and the download plays with Wi-Fi off. Check that previously protected downloads remain protected in **Review cleanup**.
 2. While shuffle is on, choose **Play next** from a track’s menu and check that it follows the current track. Try this on the phone and a Cast receiver. With a shuffled queue, cast to the receiver and back and compare the upcoming tracks.

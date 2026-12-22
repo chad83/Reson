@@ -113,7 +113,6 @@ class MainActivity : ComponentActivity() {
         updatePermission()
         model.connect()
         model.reloadLibraryIndex()
-        collectionsModel.refresh()
     }
 
     private fun updatePermission() {

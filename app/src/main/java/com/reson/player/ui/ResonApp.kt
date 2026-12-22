@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -43,6 +44,7 @@ import com.reson.player.domain.LocalTrackMetadata
 import com.reson.player.domain.NasEntry
 import com.reson.player.domain.Track
 import com.reson.player.domain.sourceId
+import com.reson.player.domain.visibleInLibrary
 import com.reson.player.domain.isConnectionFailure
 import com.reson.player.playback.NasTrackUri
 import kotlinx.coroutines.launch
@@ -62,6 +64,7 @@ internal fun ResonApp(
     val player by model.playback.collectAsStateWithLifecycle()
     val visualizerEnabled by app.visualizerSettings.enabled.collectAsStateWithLifecycle()
     val resumeQueue by app.playbackSettings.resumeQueue.collectAsStateWithLifecycle()
+    val includeChatAudio by app.librarySettings.includeChatAudio.collectAsStateWithLifecycle()
     val replayGain by app.playbackSettings.replayGain.collectAsStateWithLifecycle()
     val television by app.television.status.collectAsStateWithLifecycle()
     val queue by model.queue.collectAsStateWithLifecycle()
@@ -204,8 +207,9 @@ internal fun ResonApp(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavHost(navigation, startDestination = "library", modifier = paneInsets.fillMaxSize()) {
                 composable("library") {
+                    val visible = remember(library.tracks, includeChatAudio) { library.tracks.visibleInLibrary(includeChatAudio) }
                     LibraryScreen(
-                        library = library,
+                        library = library.copy(tracks = visible),
                         playback = playback,
                         onGrantAccess = onGrantAccess,
                         onRefresh = {
@@ -290,6 +294,11 @@ internal fun ResonApp(
                     )
                 }
                 composable("player") {
+                    val failedId = playback.currentQueueId?.takeIf { playback.failed && playback.isNas }
+                    val repeatAll = playback.repeatMode == Player.REPEAT_MODE_ALL
+                    val nextDownload = remember(failedId, queue, offline.data.copies, repeatAll) {
+                        failedId?.let { nextDownloadedQueueItem(queue, it, offline.data.copies, repeatAll) }
+                    }
                     NowPlayingScreen(
                         playback = playback,
                         readPosition = model::positionMs,
@@ -299,6 +308,14 @@ internal fun ResonApp(
                         onLibrary = openLibrary,
                         onTogglePlayback = model::togglePlayback,
                         onReconnect = model::connect,
+                        onRetryNas = failedId?.let { id -> { model.retryNasPlayback(id) } },
+                        onNextDownload = if (failedId != null && nextDownload != null) {
+                            {
+                                scope.launch {
+                                    model.playDownloadAfterNasFailure(failedId)?.let { snackbar.showSnackbar(it) }
+                                }
+                            }
+                        } else null,
                         onPrevious = model::previous,
                         onNext = model::next,
                         hasLanPermission = nas.hasPermission,
@@ -332,6 +349,8 @@ internal fun ResonApp(
                         },
                         replayGain = replayGain,
                         onReplayGainChanged = app.playbackSettings::setReplayGain,
+                        includeChatAudio = includeChatAudio,
+                        onIncludeChatAudioChanged = app.librarySettings::setIncludeChatAudio,
                         onBack = { navigation.popBackStack() },
                         onLibrary = openLibrary,
                     )

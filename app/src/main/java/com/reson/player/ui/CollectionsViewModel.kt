@@ -33,14 +33,13 @@ internal class CollectionsViewModel(
     private val downloads: PlaylistDownloads,
 ) : ViewModel() {
     private val _state = MutableStateFlow(CollectionsState())
-    private val refreshes = MutableStateFlow(0L)
     val state = _state.asStateFlow()
     val offlinePlaylists = downloads.enabled
     val offlineFailures = downloads.failures
 
     init {
         viewModelScope.launch {
-            combine(collections.changes, collections.smartChanges, refreshes) { _, _, _ -> Unit }.collectLatest {
+            combine(collections.changes, collections.smartChanges) { _, _ -> Unit }.collectLatest {
                 try {
                     val snapshot = collections.snapshot()
                     _state.update { it.copy(data = snapshot, loading = false, readError = false) }
@@ -52,10 +51,6 @@ internal class CollectionsViewModel(
             }
         }
         edit("Couldn’t restore offline playlist sync.") { downloads.sync(replace = false) }
-    }
-
-    fun refresh() {
-        refreshes.update { it + 1 }
     }
 
     fun create(title: String, track: Track? = null) = edit { collections.create(title, track) }

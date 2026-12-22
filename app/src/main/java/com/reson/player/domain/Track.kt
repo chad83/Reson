@@ -16,11 +16,15 @@ data class Track(
     val source: String = "",
     val originalUri: String = uri,
     val addedAt: Long = 0,
+    val chatAudio: Boolean = false,
 ) {
     val identity: TrackIdentity get() = TrackIdentity(originalUri, source)
 }
 
 data class TrackIdentity(val uri: String, val source: String)
+
+internal fun List<Track>.visibleInLibrary(includeChatAudio: Boolean): List<Track> =
+    if (includeChatAudio) this else filterNot(Track::chatAudio)
 
 object LocalTrackMetadata {
     private val extensions = setOf("mp3", "flac", "aac", "m4a", "ogg", "oga", "wav", "opus", "m4b")

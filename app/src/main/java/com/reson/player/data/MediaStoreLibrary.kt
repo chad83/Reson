@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
-class MediaStoreLibrary(private val context: Context) : LocalLibrary {
+internal class MediaStoreLibrary(private val context: Context) : LocalLibrary {
     private val resolver = context.contentResolver
     private val collection = Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
@@ -40,6 +40,7 @@ class MediaStoreLibrary(private val context: Context) : LocalLibrary {
             Media.VOLUME_NAME,
             Media.TITLE,
             Media.DISPLAY_NAME,
+            Media.RELATIVE_PATH,
             Media.ARTIST,
             Media.ALBUM,
             Media.SIZE,
@@ -58,6 +59,7 @@ class MediaStoreLibrary(private val context: Context) : LocalLibrary {
             val volume = rows.getColumnIndexOrThrow(Media.VOLUME_NAME)
             val title = rows.getColumnIndexOrThrow(Media.TITLE)
             val displayName = rows.getColumnIndexOrThrow(Media.DISPLAY_NAME)
+            val relativePath = rows.getColumnIndexOrThrow(Media.RELATIVE_PATH)
             val artist = rows.getColumnIndexOrThrow(Media.ARTIST)
             val album = rows.getColumnIndexOrThrow(Media.ALBUM)
             val albumArtist = if (Build.VERSION.SDK_INT >= 30) rows.getColumnIndex(Media.ALBUM_ARTIST) else -1
@@ -83,6 +85,7 @@ class MediaStoreLibrary(private val context: Context) : LocalLibrary {
                         album = LocalTrackMetadata.normalize(rows.getString(album)),
                         durationMs = rows.getLong(duration).coerceAtLeast(0),
                         albumArtist = if (albumArtist >= 0) LocalTrackMetadata.normalize(rows.getString(albumArtist)) else null,
+                        chatAudio = isChatAudioFolder(rows.getString(relativePath)),
                     )
                     val version = versions.getOrPut(volumeName) {
                         if (Build.VERSION.SDK_INT >= 30) MediaStore.getVersion(context, volumeName)

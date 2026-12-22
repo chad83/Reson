@@ -3,10 +3,12 @@ package com.reson.player.data.library
 import android.util.Log
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.reson.player.data.LibrarySettings
 import com.reson.player.domain.Track
 import com.reson.player.domain.TrackIdentity
 import com.reson.player.domain.LibraryView
 import com.reson.player.domain.grouped
+import com.reson.player.domain.visibleInLibrary
 import java.util.UUID
 import java.util.concurrent.Callable
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +37,11 @@ internal data class CollectionSnapshot(
     val favouriteIds = favourites.mapTo(hashSetOf(), Track::identity)
 }
 
-internal class PlayerCollections(private val library: MusicLibrary, private val canReadDevice: () -> Boolean) {
+internal class PlayerCollections(
+    private val library: MusicLibrary,
+    private val settings: LibrarySettings,
+    private val canReadDevice: () -> Boolean,
+) {
     private val database = library.database
     private val dao = database.collections()
     private val io = Dispatchers.IO.limitedParallelism(1)
@@ -46,7 +52,7 @@ internal class PlayerCollections(private val library: MusicLibrary, private val 
     val listChanges = listRevisions.asStateFlow()
     private val historyRevisions = MutableStateFlow(0L)
     val historyChanges = historyRevisions.asStateFlow()
-    val smartChanges = combine(library.indexChanges, historyRevisions) { index, history -> index to history }
+    val smartChanges = combine(library.changes, settings.includeChatAudio) { _, _ -> Unit }
 
     suspend fun recentTracks(): List<TrackIdentity> = withContext(io) {
         dao.history().map { TrackIdentity(it.track.uri, it.track.source) }
@@ -64,8 +70,8 @@ internal class PlayerCollections(private val library: MusicLibrary, private val 
             )
         })
         if (!createSmartLists) return@withContext saved
-        val smart = smartPlaylists(saved.favourites, saved.history, library.tracks(canReadDevice()),
-            System.currentTimeMillis())
+        val visible = library.tracks(canReadDevice()).visibleInLibrary(settings.includeChatAudio.value)
+        val smart = smartPlaylists(saved.favourites, saved.history, visible, System.currentTimeMillis())
         saved.copy(playlists = saved.playlists + smart)
     }
 

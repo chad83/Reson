@@ -54,7 +54,7 @@ internal class CarLibraryCallback(
 
     fun watchChanges(session: MediaLibrarySession) {
         scope.launch {
-            combine(app.library.changes, app.collections.changes) { library, lists -> library to lists }
+            combine(app.library.changes, app.collections.changes, app.librarySettings.includeChatAudio) { _, _, _ -> Unit }
                 .drop(1).collect {
                     subscribed.removeAll { session.getSubscribedControllers(it).isEmpty() }
                     for (id in subscribed) session.notifyChildrenChanged(id, Int.MAX_VALUE, null)

@@ -82,6 +82,8 @@ internal fun NowPlayingScreen(
     onLibrary: () -> Unit,
     onTogglePlayback: () -> Unit,
     onReconnect: () -> Unit,
+    onRetryNas: (() -> Unit)?,
+    onNextDownload: (() -> Unit)?,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onQueue: () -> Unit,
@@ -177,7 +179,7 @@ internal fun NowPlayingScreen(
                         }
                     }
                     PlaybackControls(playback, readPosition, televisionConnected, onSeek, onPrevious, onTogglePlayback,
-                        onReconnect, onNext, onShuffle, onRepeat, onQueue, onVisualizer, trackActions)
+                        onReconnect, onRetryNas, onNextDownload, onNext, onShuffle, onRepeat, onQueue, onVisualizer, trackActions)
                 }
             }
         }
@@ -193,6 +195,8 @@ private fun PlaybackControls(
     onPrevious: () -> Unit,
     onTogglePlayback: () -> Unit,
     onReconnect: () -> Unit,
+    onRetryNas: (() -> Unit)?,
+    onNextDownload: (() -> Unit)?,
     onNext: () -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
@@ -216,6 +220,14 @@ private fun PlaybackControls(
             !playback.connected -> Text("Connecting to playback…")
             else -> playback.error?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                if (onRetryNas != null) {
+                    FlowRow(horizontalArrangement = Arrangement.Center) {
+                        TextButton(onClick = onRetryNas) { Text("Retry") }
+                        if (onNextDownload != null) {
+                            TextButton(onClick = onNextDownload) { Text("Play next download") }
+                        }
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {

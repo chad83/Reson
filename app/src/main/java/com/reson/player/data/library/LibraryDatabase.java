@@ -20,7 +20,7 @@ import java.util.List;
 @Database(entities = {LibraryDatabase.Entry.class, LibraryDatabase.NasFolder.class,
         LibraryDatabase.Artwork.class, LibraryDatabase.OfflineCopy.class, LibraryDatabase.OfflineTask.class, LibraryDatabase.SyncEntry.class,
         CollectionTables.Playlist.class, CollectionTables.Entry.class, CollectionTables.History.class},
-        version = 7, exportSchema = false)
+        version = 8)
 public abstract class LibraryDatabase extends RoomDatabase {
     public abstract IndexDao index();
     public abstract ArtworkDao artwork();
@@ -32,6 +32,7 @@ public abstract class LibraryDatabase extends RoomDatabase {
     public static class Entry {
         @NonNull @Embedded public TrackInfo track = new TrackInfo();
         public boolean staged;
+        @ColumnInfo(defaultValue = "0") public boolean chatAudio;
     }
 
     public static class TrackInfo {
@@ -183,14 +184,11 @@ public abstract class LibraryDatabase extends RoomDatabase {
 
     @Dao
     public interface IndexDao {
-        String TRACK_INFO = "SELECT uri, source, revision, title, artist, album, albumArtist, "
-                + "durationMs, trackNumber, discNumber, artworkHash, addedAt FROM library_tracks";
+        @Query("SELECT * FROM library_tracks WHERE staged = 0")
+        List<Entry> tracks();
 
-        @Query(TRACK_INFO + " WHERE staged = 0")
-        List<TrackInfo> tracks();
-
-        @Query(TRACK_INFO + " WHERE source = :source AND staged = 0")
-        List<TrackInfo> tracks(String source);
+        @Query("SELECT * FROM library_tracks WHERE source = :source AND staged = 0")
+        List<Entry> tracks(String source);
 
         @Query("SELECT artwork.bytes FROM library_tracks JOIN artwork ON artworkHash = hash WHERE uri = :uri AND revision = :revision AND staged = 0")
         @Nullable byte[] artwork(String uri, String revision);

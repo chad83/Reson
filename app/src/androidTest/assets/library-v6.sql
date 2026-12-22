@@ -1,0 +1,16 @@
+CREATE TABLE library_tracks (staged INTEGER NOT NULL, uri TEXT NOT NULL, source TEXT NOT NULL, revision TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, album TEXT, albumArtist TEXT, durationMs INTEGER NOT NULL, trackNumber INTEGER, discNumber INTEGER, artworkHash TEXT, PRIMARY KEY(uri, staged));
+CREATE INDEX index_library_tracks_source_staged ON library_tracks(source, staged);
+CREATE INDEX index_library_tracks_artworkHash ON library_tracks(artworkHash);
+CREATE TABLE library_nas_folders (profileId TEXT NOT NULL, source TEXT NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(profileId, uri));
+CREATE TABLE artwork (hash TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(hash));
+CREATE TABLE offline_copies (id TEXT NOT NULL, fileName TEXT NOT NULL, sizeBytes INTEGER NOT NULL, uri TEXT NOT NULL, source TEXT NOT NULL, revision TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, album TEXT, albumArtist TEXT, durationMs INTEGER NOT NULL, trackNumber INTEGER, discNumber INTEGER, artworkHash TEXT, PRIMARY KEY(id));
+CREATE UNIQUE INDEX index_offline_copies_uri_source ON offline_copies(uri, source);
+CREATE INDEX index_offline_copies_artworkHash ON offline_copies(artworkHash);
+CREATE TABLE offline_tasks (id TEXT NOT NULL, uri TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, folder INTEGER NOT NULL, error TEXT, lastSynced INTEGER NOT NULL, syncWarning TEXT, PRIMARY KEY(id));
+CREATE UNIQUE INDEX index_offline_tasks_uri_source_folder ON offline_tasks(uri, source, folder);
+CREATE TABLE offline_sync_entries (sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, taskId TEXT NOT NULL, uri TEXT NOT NULL, folder INTEGER NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, FOREIGN KEY(taskId) REFERENCES offline_tasks(id) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE UNIQUE INDEX index_offline_sync_entries_taskId_uri ON offline_sync_entries(taskId, uri);
+CREATE INDEX index_offline_sync_entries_taskId_sequence ON offline_sync_entries(taskId, sequence);
+CREATE TABLE player_playlists (id TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(id));
+CREATE TABLE player_playlist_tracks (playlistId TEXT NOT NULL, position INTEGER NOT NULL, uri TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, album TEXT, albumArtist TEXT, trackNumber INTEGER, discNumber INTEGER, durationMs INTEGER NOT NULL, PRIMARY KEY(playlistId, uri, source), FOREIGN KEY(playlistId) REFERENCES player_playlists(id) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE TABLE player_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, playedAt INTEGER NOT NULL, uri TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, album TEXT, albumArtist TEXT, trackNumber INTEGER, discNumber INTEGER, durationMs INTEGER NOT NULL);
